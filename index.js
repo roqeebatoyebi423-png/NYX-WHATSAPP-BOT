@@ -33,7 +33,7 @@ async function startNYX() {
       } catch (error) {
         console.error("Pairing failed:", error);
       }
-    }, 3000);
+    }, 5000);
   }
 
   sock.ev.on("connection.update", ({ connection, lastDisconnect }) => {
