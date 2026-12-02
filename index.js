@@ -6,98 +6,86 @@ const {
 
 const pino = require("pino");
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-let reconnectTimer;
-let retryCount = 0;
-let isStarting = false;
+const sleep = ms =>
+  new Promise(resolve => setTimeout(resolve, ms));
 
 async function startNYX() {
-  if (isStarting) return;
-  isStarting = true;
+  console.log("Starting NYX...");
 
-  try {
-    const { state, saveCreds } =
-      await useMultiFileAuthState("./session");
+  const { state, saveCreds } =
+    await useMultiFileAuthState("./session");
 
-    const sock = makeWASocket({
-      auth: state,
-      logger: pino({ level: "silent" }),
-      browser: ["NYX BOT", "Chrome", "1.0.0"]
-    });
+  const sock = makeWASocket({
+    auth: state,
+    logger: pino({ level: "silent" }),
+    browser: ["NYX", "Chrome", "1.0.0"],
+    printQRInTerminal: false
+  });
 
-    let pairingRequested = false;
+  sock.ev.on("creds.update", saveCreds);
 
-    sock.ev.on("creds.update", saveCreds);
+  // PHONE NUMBER PAIRING
+  if (!state.creds.registered) {
+    const number = String(
+      process.env.PHONE_NUMBER || ""
+    ).replace(/\D/g, "");
 
-    sock.ev.on("connection.update", async update => {
-      const { connection, qr, lastDisconnect } = update;
+    if (!number) {
+      console.log("ERROR: PHONE_NUMBER is missing.");
+      return;
+    }
 
-      // Request pairing code when WhatsApp is ready
-      if (qr && !state.creds.registered && !pairingRequested) {
-        pairingRequested = true;
+    try {
+      await sleep(3000);
 
-        const number = String(
-          process.env.PHONE_NUMBER || ""
-        ).replace(/\D/g, "");
+      console.log("Requesting NYX pairing code...");
 
-        if (!number) {
-          console.log("PHONE_NUMBER is missing!");
-          return;
-        }
+      const code = await sock.requestPairingCode(number);
 
-        try {
-          await sleep(1000);
+      console.log("--------------------------------");
+      console.log("NYX PAIRING CODE:", code);
+      console.log("--------------------------------");
+      console.log("Open WhatsApp > Linked Devices");
+      console.log("Choose Link with phone number instead.");
+    } catch (error) {
+      console.error("PAIRING ERROR:", error.message);
+    }
+  }
 
-          const code = await sock.requestPairingCode(number);
+  // CONNECTION STATUS
+  sock.ev.on("connection.update", update => {
+    const { connection, lastDisconnect } = update;
 
-          console.log("================================");
-          console.log("NYX PAIRING CODE:", code);
-          console.log("================================");
-          console.log("Enter this code in WhatsApp Linked Devices.");
-        } catch (error) {
-          console.error("PAIRING ERROR:", error.message);
-        }
+    if (connection === "connecting") {
+      console.log("NYX is connecting...");
+    }
+
+    if (connection === "open") {
+      console.log("NYX CONNECTED SUCCESSFULLY!");
+    }
+
+    if (connection === "close") {
+      const status =
+        lastDisconnect?.error?.output?.statusCode;
+
+      console.log("NYX CONNECTION CLOSED");
+      console.log("STATUS:", status);
+
+      if (status === DisconnectReason.loggedOut) {
+        console.log("WhatsApp session logged out.");
+      } else if (status === 405) {
+        console.log("WhatsApp rejected the connection.");
+        console.log("Do not keep requesting new codes.");
+      } else {
+        console.log("Check the connection before restarting.");
       }
+    }
+  });
 
-      if (connection === "open") {
-        retryCount = 0;
-        console.log("🔥 NYX CONNECTED SUCCESSFULLY!");
-      }
-
-      if (connection === "close") {
-        const status =
-          lastDisconnect?.error?.output?.statusCode;
-
-        isStarting = false;
-
-        console.log("NYX CONNECTION CLOSED");
-        console.log("STATUS CODE:", status);
-
-        if (status === DisconnectReason.loggedOut) {
-          console.log("Session logged out. New pairing required.");
-          return;
-        }
-
-        if (retryCount >= 5) {
-          console.log("Too many retries. Check the connection.");
-          return;
-        }
-
-        retryCount++;
-
-        clearTimeout(reconnectTimer);
-
-        reconnectTimer = setTimeout(() => {
-          startNYX().catch(console.error);
-        }, 5000);
-      }
-    });
-
-    sock.ev.on("messages.upsert", async ({ messages }) => {
-      const msg = messages[0];
-
-      if (!msg?.message || msg.key.fromMe) return;
+  // MESSAGE COMMANDS
+  sock.ev.on("messages.upsert", async ({ messages }) => {
+    for (const msg of messages) {
+      if (!msg.message || msg.key.fromMe) continue;
 
       const body =
         msg.message.conversation ||
@@ -109,12 +97,10 @@ async function startNYX() {
           text: "⚡ NYX IS ONLINE!"
         });
       }
-    });
-
-  } catch (error) {
-    isStarting = false;
-    console.error("NYX START ERROR:", error);
-  }
+    }
+  });
 }
 
-startNYX();
+startNYX().catch(error => {
+  console.error("NYX STARTUP ERROR:", error);
+});
