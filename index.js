@@ -5,30 +5,37 @@ const {
 } = require("@whiskeysockets/baileys");
 
 const pino = require("pino");
+const qrcode = require("qrcode-terminal");
 
 async function startNYX() {
-  const { state, saveCreds } = await useMultiFileAuthState("./session");
+  const { state, saveCreds } =
+    await useMultiFileAuthState("./session");
 
   const sock = makeWASocket({
     auth: state,
     logger: pino({ level: "silent" }),
-    printQRInTerminal: true,
     browser: ["NYX BOT", "Chrome", "1.0.0"]
   });
 
   sock.ev.on("creds.update", saveCreds);
 
-  sock.ev.on("connection.update", ({ connection, lastDisconnect }) => {
+  sock.ev.on("connection.update", ({ connection, qr, lastDisconnect }) => {
+    if (qr) {
+      console.log("SCAN THIS QR CODE:");
+      qrcode.generate(qr, { small: true });
+    }
+
     if (connection === "open") {
-      console.log("NYX CONNECTED SUCCESSFULLY!");
+      console.log("🔥 NYX CONNECTED SUCCESSFULLY!");
     }
 
     if (connection === "close") {
       const status = lastDisconnect?.error?.output?.statusCode;
+
       if (status !== DisconnectReason.loggedOut) {
         startNYX();
       } else {
-        console.log("Session logged out. Reconnect NYX.");
+        console.log("NYX logged out. Reconnect required.");
       }
     }
   });
