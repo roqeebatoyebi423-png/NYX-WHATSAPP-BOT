@@ -5,7 +5,6 @@ const {
 } = require("@whiskeysockets/baileys");
 
 const pino = require("pino");
-const qrcode = require("qrcode-terminal");
 
 async function startNYX() {
   const { state, saveCreds } =
@@ -19,12 +18,25 @@ async function startNYX() {
 
   sock.ev.on("creds.update", saveCreds);
 
-  sock.ev.on("connection.update", ({ connection, qr, lastDisconnect }) => {
-    if (qr) {
-      console.log("SCAN THIS QR CODE:");
-      qrcode.generate(qr, { small: true });
+  if (!state.creds.registered) {
+    const number = process.env.PHONE_NUMBER;
+
+    if (!number) {
+      console.log("Please configure PHONE_NUMBER first.");
+      return;
     }
 
+    setTimeout(async () => {
+      try {
+        const code = await sock.requestPairingCode(number);
+        console.log("NYX PAIRING CODE:", code);
+      } catch (error) {
+        console.error("Pairing failed:", error);
+      }
+    }, 3000);
+  }
+
+  sock.ev.on("connection.update", ({ connection, lastDisconnect }) => {
     if (connection === "open") {
       console.log("🔥 NYX CONNECTED SUCCESSFULLY!");
     }
@@ -42,7 +54,7 @@ async function startNYX() {
 
   sock.ev.on("messages.upsert", async ({ messages }) => {
     const msg = messages[0];
-    if (!msg.message || msg.key.fromMe) return;
+    if (!msg?.message || msg.key.fromMe) return;
 
     const text = msg.message.conversation ||
       msg.message.extendedTextMessage?.text || "";
