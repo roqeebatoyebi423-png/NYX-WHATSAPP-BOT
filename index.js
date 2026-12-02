@@ -42,7 +42,10 @@ async function startNYX() {
     }
 
     if (connection === "close") {
-      const status = lastDisconnect?.error?.output?.statusCode;
+  console.log("CONNECTION CLOSED");
+  console.log("ERROR DETAILS:", lastDisconnect?.error);
+  console.log("STATUS:", lastDisconnect?.error?.output?.statusCode);
+}
 
       if (status !== DisconnectReason.loggedOut) {
         startNYX();
